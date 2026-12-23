@@ -41,7 +41,7 @@ import {
   SUBJECT_MAP,
   SUBJECTS
 } from './data/curriculum';
-import { getModuleContent, isModulePlayable } from './data/contentRegistry';
+import { getModuleContent, getQuestionCountByModule, isModulePlayable } from './data/contentRegistry';
 import {
   awardStudyActivity,
   computeDiagnostics,
@@ -861,7 +861,9 @@ export const App: React.FC = () => {
 
                         <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: '0.76rem', color: playable ? '#059669' : '#7A8698', fontWeight: 600 }}>
-                            {playable ? '● พร้อมเรียนและเล่นเกมแล้ว' : '○ รอเติมคลังข้อสอบในเฟส 4'}
+                            {playable
+                              ? `● คลังเต็ม ${getQuestionCountByModule(mod.id).total} ข้อ (50/50/50)`
+                              : '○ รอเติมคลังข้อสอบในเฟส 4'}
                           </span>
                           <button
                             type="button"

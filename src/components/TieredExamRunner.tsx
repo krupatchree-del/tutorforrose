@@ -36,25 +36,22 @@ interface TieredExamRunnerProps {
 
 const TIER_INFO: Record<
   DifficultyTier,
-  { label: string; subtitle: string; badgeColor: string; targetLabel: string }
+  { label: string; subtitle: string; badgeColor: string }
 > = {
   easy: {
     label: 'ระดับ 1: พื้นฐานมั่นใจ (Easy)',
     subtitle: 'แนว O-NET ป.6 และพื้นฐานแน่น · ผ่าน ≥ 80% เพื่อปลดล็อคระดับปานกลาง',
-    badgeColor: '#059669',
-    targetLabel: 'คลังเป้าหมาย 50 ข้อ'
+    badgeColor: '#059669'
   },
   medium: {
     label: 'ระดับ 2: ประยุกต์สอบเข้า (Medium)',
     subtitle: 'แนวสอบเข้า ม.1 ห้องแข่งขันสูง & รร.สาธิตฯ · ผ่าน ≥ 80% เพื่อปลดล็อคระดับยาก',
-    badgeColor: '#D97706',
-    targetLabel: 'คลังเป้าหมาย 50 ข้อ'
+    badgeColor: '#D97706'
   },
   hard: {
     label: 'ระดับ 3: พิชิต Gifted & สาธิตฯ (Hard)',
     subtitle: 'โจทย์หลายขั้นตอน แนว สสวท. และห้องเรียนพิเศษ วิทย์–คณิต · ผ่าน ≥ 80% รับ Mastery Crown',
-    badgeColor: '#E11D48',
-    targetLabel: 'คลังเป้าหมาย 50 ข้อ'
+    badgeColor: '#E11D48'
   }
 };
 
@@ -88,14 +85,22 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
 
   const testsUnlocked = Boolean(progress?.testsUnlocked);
   const stagesDone = progress?.completedGameStages?.length ?? 0;
+  const answeredSet = useMemo(
+    () => new Set(progress?.answeredQuestionIds ?? []),
+    [progress?.answeredQuestionIds]
+  );
 
+  // Prioritize unseen questions first so Rose covers the full 50-question bank naturally
   const startSession = (tier: DifficultyTier, chosenMode: ExamMode) => {
     const bank = questionsByTier[tier] || [];
     const count = getRequiredQuestionCount(chosenMode, bank.length);
-    const shuffled = [...bank].sort(() => Math.random() - 0.5).slice(0, count);
+    const unseen = bank.filter((q) => !answeredSet.has(q.id)).sort(() => Math.random() - 0.5);
+    const seen = bank.filter((q) => answeredSet.has(q.id)).sort(() => Math.random() - 0.5);
+    const picked = [...unseen, ...seen].slice(0, count);
+
     setActiveTier(tier);
     setActiveMode(chosenMode);
-    setSessionQuestions(shuffled);
+    setSessionQuestions(picked);
     setQIdx(0);
     setSelectedOpt(null);
     setRecords([]);
@@ -226,7 +231,6 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
     };
   }, [progress]);
 
-  // Gate locked until all 5 game stages are cleared
   if (!testsUnlocked) {
     return (
       <div className="game-arena" style={{ textAlign: 'center' }}>
@@ -254,7 +258,6 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
     );
   }
 
-  // Active exam result summary
   if (activeTier && summary) {
     return (
       <div className="game-arena">
@@ -333,14 +336,13 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
             className="btn btn-primary"
             onClick={() => startSession(activeTier, activeMode)}
           >
-            <RotateCcw size={16} /> ทำชุดใหม่ในระดับเดิม
+            <RotateCcw size={16} /> สุ่มชุดใหม่จากคลัง 50 ข้อ
           </button>
         </div>
       </div>
     );
   }
 
-  // Active exam question view
   if (activeTier && currentQ) {
     return (
       <div className="game-arena">
@@ -363,7 +365,7 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
         </div>
 
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>
-          ทักษะย่อย: {currentQ.subSkill}
+          ทักษะย่อย: {currentQ.subSkill} · รหัส {currentQ.id}
         </div>
         <div
           style={{
@@ -413,26 +415,27 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
     );
   }
 
-  // Tier selection overview
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="alert-banner alert-info">
         <div>
-          <strong>กติกาปลดล็อคระดับข้อสอบ:</strong> ต้องทำได้ <strong>≥ 80%</strong> ในแต่ละระดับจึงจะขึ้นระดับถัดไปได้ · โหมดปัจจุบัน:{' '}
-          <strong>{examMode === 'full_50' ? 'ทำเต็มคลัง 50 ข้อ' : 'สอบปลดล็อคครั้งละ 20 ข้อ + โหมดมาราธอน 50 ข้อ'}</strong>
+          <strong>กติกาปลดล็อคระดับข้อสอบ:</strong> ต้องทำได้ <strong>≥ 80%</strong> ในแต่ละระดับจึงจะขึ้นระดับถัดไปได้ · ระบบสุ่มข้อที่ยังไม่เคยทำก่อนเพื่อให้ฝึกครบทั้งคลัง <strong>50 ข้อ/ระดับ</strong>
         </div>
       </div>
 
       {(['easy', 'medium', 'hard'] as DifficultyTier[]).map((tier) => {
         const info = TIER_INFO[tier];
         const st = tierStatus[tier];
-        const bankSize = questionsByTier[tier]?.length ?? 0;
+        const tierList = questionsByTier[tier] || [];
+        const bankSize = tierList.length;
+        const doneInTier = tierList.filter((q) => answeredSet.has(q.id)).length;
+        const coveragePct = bankSize > 0 ? Math.round((doneInTier / bankSize) * 100) : 0;
 
         return (
           <div key={tier} className="surface-card" style={{ opacity: st.unlocked ? 1 : 0.72 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <div style={{ flex: '1 1 320px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                   <span
                     style={{
                       width: 10,
@@ -452,14 +455,26 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
                       <Lock size={13} /> ล็อคอยู่
                     </span>
                   )}
+                  {bankSize >= 50 && (
+                    <span className="pipeline-chip active">คลังเต็ม {bankSize} ข้อ</span>
+                  )}
                 </div>
                 <p className="section-sub">{info.subtitle}</p>
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 6 }}>
-                  ข้อสอบพร้อมเล่นตอนนี้: <strong>{bankSize} ข้อ</strong> (ชุดนำร่องเฟส 2 · เฟส 3–4 ขยายเป็น ≥ 50 ข้อ/ระดับ) · คะแนนสูงสุด: <strong>{st.best}%</strong>
+                <div style={{ marginTop: 10, maxWidth: 380 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 4 }}>
+                    <span>ฝึกไปแล้วในคลัง: {doneInTier}/{bankSize} ข้อ ({coveragePct}%)</span>
+                    <span>คะแนนสูงสุด: <strong>{st.best}%</strong></span>
+                  </div>
+                  <div className="progress-track" style={{ height: 7 }}>
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${coveragePct}%`, background: info.badgeColor }}
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -467,7 +482,11 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
                   onClick={() => startSession(tier, examMode)}
                 >
                   <Play size={16} />
-                  {st.unlocked ? 'เริ่มทำแบบทดสอบ' : 'ผ่านระดับก่อนหน้า 80%'}
+                  {st.unlocked
+                    ? examMode === 'full_50'
+                      ? `เริ่มสอบเต็มคลัง (${Math.min(50, bankSize)} ข้อ)`
+                      : `สอบปลดล็อค (${Math.min(20, bankSize)} ข้อ)`
+                    : 'ผ่านระดับก่อนหน้า 80%'}
                 </button>
                 {st.unlocked && examMode === 'unlock_20' && bankSize > 20 && (
                   <button
@@ -475,7 +494,7 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
                     className="btn btn-secondary"
                     onClick={() => startSession(tier, 'full_50')}
                   >
-                    <ShieldCheck size={16} /> โหมดมาราธอน 50 ข้อ
+                    <ShieldCheck size={16} /> มาราธอนครบ {bankSize} ข้อ
                   </button>
                 )}
               </div>
