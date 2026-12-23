@@ -1,0 +1,338 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. learnerProfiles/{profileId} (ID: uid) -> ownerId (string, immutable), studentName (string <= 80),
+//    targetSchools (string <= 200), startDate/examDate (YYYY-MM-DD), dailyGoalMinutes (int 15..480),
+//    examMode ('unlock_20'|'full_50'), xp (int >= 0), level (int >= 1), streakDays (int >= 0),
+//    lastStudyDate (optional string <= 20), totalMinutesStudied (int >= 0), updatedAt (string <= 40).
+// 2. moduleProgress/{progressId} (ID: uid_moduleId) -> ownerId/moduleId/subjectId (immutable),
+//    lessonCompleted (bool), cardsRead (int 0..50), completedGameStages (list <= 5),
+//    gameStageBestScores (optional map <= 10), testsUnlocked (bool, requires >= 5 game stages),
+//    easyBestScore/mediumBestScore/hardBestScore (int 0..100), easyPassed/mediumPassed/hardPassed (bool, requires >= 80),
+//    answeredQuestionIds (optional list <= 500), updatedAt (string <= 40).
+// 3. testAttempts/{attemptId} (auto ID, immutable after create) -> ownerId, moduleId, subjectId,
+//    difficulty ('easy'|'medium'|'hard'|'clinic'), mode ('unlock_20'|'full_50'|'clinic'),
+//    totalQuestions (1..200), correctCount (0..totalQuestions), scorePercent (0..100), passed (bool),
+//    durationSeconds (0..86400), subSkillBreakdown (optional map <= 20), bloomBreakdown (optional map <= 5),
+//    errorPatterns (optional map <= 5), createdAt (string <= 40).
+// 4. reviewQueue/{reviewId} (ID: uid_questionId) -> ownerId/questionId/moduleId/subjectId (immutable),
+//    subSkill (string <= 120), difficulty ('easy'|'medium'|'hard'), wrongCount (int >= 0),
+//    correctStreak (int >= 0), status ('due'|'mastered'), nextReviewDate (YYYY-MM-DD), lastSeenAt (string <= 40).
+// 5. dailyLogs/{logId} (ID: uid_YYYY-MM-DD) -> ownerId/date (immutable), minutesStudied (int 0..1440),
+//    xpEarned (int 0..100000), warmupDone (bool), modulesTouched (optional list <= 30),
+//    questionsAnswered (int 0..1000), questionsCorrect (int 0..questionsAnswered), updatedAt (string <= 40).
+//
+// Access Matrix:
+// All 5 collections are strictly owner-scoped (request.auth != null && ownerId == request.auth.uid).
+// - learnerProfiles: get/delete by owner (profileId == uid); list/create/update by owner with schema & immutability checks.
+// - moduleProgress: get/list/create/update/delete by owner only; deterministic ID uid_moduleId; enforces 5-stage & 80% gates.
+// - testAttempts: get/list/create/delete by owner only; update denied (immutable audit log).
+// - reviewQueue: get/list/create/update/delete by owner only; deterministic ID uid_questionId.
+// - dailyLogs: get/list/create/update/delete by owner only; deterministic ID uid_date.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isIsoTimestamp(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidSubject(val) {
+      return val is string && val in ['math', 'science', 'english', 'thai', 'social'];
+    }
+
+    function isValidModuleId(val) {
+      return val is string && val.matches('^[MSETC][1-8]$');
+    }
+
+    function isValidLearnerProfile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'studentName',
+          'targetSchools',
+          'startDate',
+          'examDate',
+          'dailyGoalMinutes',
+          'examMode',
+          'xp',
+          'level',
+          'streakDays',
+          'totalMinutesStudied',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'studentName',
+          'targetSchools',
+          'startDate',
+          'examDate',
+          'dailyGoalMinutes',
+          'examMode',
+          'xp',
+          'level',
+          'streakDays',
+          'lastStudyDate',
+          'totalMinutesStudied',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.studentName is string && data.studentName.size() > 0 && data.studentName.size() <= 80
+        && data.targetSchools is string && data.targetSchools.size() > 0 && data.targetSchools.size() <= 200
+        && isIsoDate(data.startDate)
+        && isIsoDate(data.examDate)
+        && data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 15 && data.dailyGoalMinutes <= 480
+        && data.examMode is string && data.examMode in ['unlock_20', 'full_50']
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.level is int && data.level >= 1 && data.level <= 500
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650
+        && (!('lastStudyDate' in data) || (data.lastStudyDate is string && data.lastStudyDate.size() <= 20))
+        && data.totalMinutesStudied is int && data.totalMinutesStudied >= 0 && data.totalMinutesStudied <= 1000000
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidModuleProgress(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'moduleId',
+          'subjectId',
+          'lessonCompleted',
+          'cardsRead',
+          'completedGameStages',
+          'testsUnlocked',
+          'easyBestScore',
+          'easyPassed',
+          'mediumBestScore',
+          'mediumPassed',
+          'hardBestScore',
+          'hardPassed',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'moduleId',
+          'subjectId',
+          'lessonCompleted',
+          'cardsRead',
+          'completedGameStages',
+          'gameStageBestScores',
+          'testsUnlocked',
+          'easyBestScore',
+          'easyPassed',
+          'mediumBestScore',
+          'mediumPassed',
+          'hardBestScore',
+          'hardPassed',
+          'answeredQuestionIds',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && isValidModuleId(data.moduleId)
+        && isValidSubject(data.subjectId)
+        && data.lessonCompleted is bool
+        && data.cardsRead is int && data.cardsRead >= 0 && data.cardsRead <= 50
+        && data.completedGameStages is list && data.completedGameStages.size() <= 5
+        && (!('gameStageBestScores' in data) || (data.gameStageBestScores is map && data.gameStageBestScores.size() <= 10))
+        && data.testsUnlocked is bool
+        && (!data.testsUnlocked || data.completedGameStages.size() >= 5)
+        && data.easyBestScore is int && data.easyBestScore >= 0 && data.easyBestScore <= 100
+        && data.easyPassed is bool && (!data.easyPassed || data.easyBestScore >= 80)
+        && data.mediumBestScore is int && data.mediumBestScore >= 0 && data.mediumBestScore <= 100
+        && data.mediumPassed is bool && (!data.mediumPassed || data.mediumBestScore >= 80)
+        && data.hardBestScore is int && data.hardBestScore >= 0 && data.hardBestScore <= 100
+        && data.hardPassed is bool && (!data.hardPassed || data.hardBestScore >= 80)
+        && (!('answeredQuestionIds' in data) || (data.answeredQuestionIds is list && data.answeredQuestionIds.size() <= 500))
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidTestAttempt(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'moduleId',
+          'subjectId',
+          'difficulty',
+          'mode',
+          'totalQuestions',
+          'correctCount',
+          'scorePercent',
+          'passed',
+          'durationSeconds',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'moduleId',
+          'subjectId',
+          'difficulty',
+          'mode',
+          'totalQuestions',
+          'correctCount',
+          'scorePercent',
+          'passed',
+          'durationSeconds',
+          'subSkillBreakdown',
+          'bloomBreakdown',
+          'errorPatterns',
+          'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && isValidModuleId(data.moduleId)
+        && isValidSubject(data.subjectId)
+        && data.difficulty is string && data.difficulty in ['easy', 'medium', 'hard', 'clinic']
+        && data.mode is string && data.mode in ['unlock_20', 'full_50', 'clinic']
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.totalQuestions
+        && data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100
+        && data.passed is bool
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400
+        && (!('subSkillBreakdown' in data) || (data.subSkillBreakdown is map && data.subSkillBreakdown.size() <= 20))
+        && (!('bloomBreakdown' in data) || (data.bloomBreakdown is map && data.bloomBreakdown.size() <= 5))
+        && (!('errorPatterns' in data) || (data.errorPatterns is map && data.errorPatterns.size() <= 5))
+        && isIsoTimestamp(data.createdAt);
+    }
+
+    function isValidReviewQueueItem(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'questionId',
+          'moduleId',
+          'subjectId',
+          'subSkill',
+          'difficulty',
+          'wrongCount',
+          'correctStreak',
+          'status',
+          'nextReviewDate',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'questionId',
+          'moduleId',
+          'subjectId',
+          'subSkill',
+          'difficulty',
+          'wrongCount',
+          'correctStreak',
+          'status',
+          'nextReviewDate',
+          'lastSeenAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.questionId is string && data.questionId.size() > 0 && data.questionId.size() <= 80
+        && isValidModuleId(data.moduleId)
+        && isValidSubject(data.subjectId)
+        && data.subSkill is string && data.subSkill.size() > 0 && data.subSkill.size() <= 120
+        && data.difficulty is string && data.difficulty in ['easy', 'medium', 'hard']
+        && data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 1000
+        && data.correctStreak is int && data.correctStreak >= 0 && data.correctStreak <= 100
+        && data.status is string && data.status in ['due', 'mastered']
+        && isIsoDate(data.nextReviewDate)
+        && isIsoTimestamp(data.lastSeenAt);
+    }
+
+    function isValidDailyLog(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'date',
+          'minutesStudied',
+          'xpEarned',
+          'warmupDone',
+          'questionsAnswered',
+          'questionsCorrect',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'date',
+          'minutesStudied',
+          'xpEarned',
+          'warmupDone',
+          'modulesTouched',
+          'questionsAnswered',
+          'questionsCorrect',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && isIsoDate(data.date)
+        && data.minutesStudied is int && data.minutesStudied >= 0 && data.minutesStudied <= 1440
+        && data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 100000
+        && data.warmupDone is bool
+        && (!('modulesTouched' in data) || (data.modulesTouched is list && data.modulesTouched.size() <= 30))
+        && data.questionsAnswered is int && data.questionsAnswered >= 0 && data.questionsAnswered <= 1000
+        && data.questionsCorrect is int && data.questionsCorrect >= 0 && data.questionsCorrect <= data.questionsAnswered
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    match /learnerProfiles/{profileId} {
+      allow get, delete: if isOwner(profileId);
+      allow list: if isDocOwner();
+      allow create: if isOwner(profileId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidLearnerProfile(request.resource.data);
+      allow update: if isOwner(profileId)
+        && isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidLearnerProfile(request.resource.data);
+    }
+
+    match /moduleProgress/{progressId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && progressId == request.auth.uid + '_' + request.resource.data.moduleId
+        && isValidModuleProgress(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'moduleId', 'subjectId'])
+        && isValidModuleProgress(request.resource.data);
+    }
+
+    match /testAttempts/{attemptId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidTestAttempt(request.resource.data);
+      allow update: if false;
+    }
+
+    match /reviewQueue/{reviewId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && reviewId == request.auth.uid + '_' + request.resource.data.questionId
+        && isValidReviewQueueItem(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'questionId', 'moduleId', 'subjectId'])
+        && isValidReviewQueueItem(request.resource.data);
+    }
+
+    match /dailyLogs/{logId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && logId == request.auth.uid + '_' + request.resource.data.date
+        && isValidDailyLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'date'])
+        && isValidDailyLog(request.resource.data);
+    }
+  }
+}
