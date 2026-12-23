@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, HeartHandshake, Save, Settings, Sparkles } from 'lucide-react';
-import { addDaysIso, getCurrentWeekNumber, getDaysRemaining, getTodayIso } from '../data/curriculum';
+import { BookOpen, Calendar, CheckCircle2, Eye, HeartHandshake, RefreshCw, Save, Settings, Sparkles } from 'lucide-react';
+import { loadModuleContent, PLAYABLE_MODULE_IDS } from '../data/contentRegistry';
+import { addDaysIso, getCurrentWeekNumber, getDaysRemaining, getTodayIso, MODULE_MAP, SUBJECT_MAP } from '../data/curriculum';
 import type { DiagnosticSummary } from '../services/firestoreService';
-import type { DailyLog, ExamMode, LearnerProfile } from '../types';
+import type { DailyLog, ExamMode, LearnerProfile, ModuleContentPack } from '../types';
+import { QuestionBankPreview } from './QuestionBankPreview';
 
 interface ParentDashboardProps {
   profile: LearnerProfile;
@@ -26,12 +28,36 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const [previewModuleId, setPreviewModuleId] = useState<string>('M1');
+  const [previewOpen, setPreviewOpen] = useState<boolean>(true);
+  const [previewPack, setPreviewPack] = useState<ModuleContentPack | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+
   useEffect(() => {
     setStudentName(profile.studentName);
     setTargetSchools(profile.targetSchools);
     setDailyGoalMinutes(profile.dailyGoalMinutes);
     setExamMode(profile.examMode);
   }, [profile]);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    let cancelled = false;
+    setPreviewLoading(true);
+    loadModuleContent(previewModuleId)
+      .then((pack) => {
+        if (!cancelled) {
+          setPreviewPack(pack);
+          setPreviewLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewModuleId, previewOpen]);
 
   const last14Days = useMemo(() => {
     const today = getTodayIso();
@@ -76,11 +102,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       <div className="hero-banner">
         <div>
           <span className="hero-kicker">
-            <HeartHandshake size={14} /> โหมดผู้ปกครอง · สรุปผลใน 1 นาที
+            <HeartHandshake size={14} /> โหมดผู้ปกครอง · สรุปผลใน 1 นาที &amp; ตรวจคลังข้อสอบ
           </span>
           <h1 className="hero-title">รายงานพัฒนาการของ{profile.studentName}</h1>
           <p className="hero-desc">
-            ออกแบบมาเพื่อช่วยคุณแม่ติดตามวินัยการเรียนวันละ {profile.dailyGoalMinutes} นาที จุดเด่นที่น่าชื่นชม และจุดอ่อนที่ระบบกำลังซ่อมให้อัตโนมัติทุกวัน
+            คุณแม่สามารถติดตามวินัยการเรียนวันละ {profile.dailyGoalMinutes} นาที จุดเด่น–จุดด้อย และเปิดตรวจดูตัวอย่างข้อสอบทุกระดับ (ง่าย/กลาง/ยาก) พร้อมเฉลยได้ทันทีด้านล่างครับ
           </p>
         </div>
 
@@ -99,6 +125,66 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Parent Direct Question Bank Inspector */}
+      <section className="surface-card">
+        <div className="section-header">
+          <div>
+            <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <BookOpen size={20} color="#E11D48" /> ตรวจดูตัวอย่างข้อสอบและเฉลยทั้งหมด ({PLAYABLE_MODULE_IDS.length} บท · {(PLAYABLE_MODULE_IDS.length * 150).toLocaleString()} ข้อ)
+            </h2>
+            <p className="section-sub">
+              คุณแม่เลือกบทเรียนเพื่อเปิดดูข้อสอบระดับ ง่าย / ปานกลาง / ยาก ได้ทันทีโดยไม่ต้องเล่นเกม 5 ด่านก่อน (ไม่กระทบสถานะล็อคจริงของน้อง)
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setPreviewOpen((v) => !v)}
+          >
+            <Eye size={15} /> {previewOpen ? 'ซ่อนคลังข้อสอบ' : 'เปิดตรวจคลังข้อสอบ'}
+          </button>
+        </div>
+
+        <div className="pill-row">
+          {PLAYABLE_MODULE_IDS.map((mid) => {
+            const mod = MODULE_MAP[mid];
+            const subj = mod ? SUBJECT_MAP[mod.subjectId] : null;
+            return (
+              <button
+                key={mid}
+                type="button"
+                className={`filter-pill ${previewModuleId === mid && previewOpen ? 'active' : ''}`}
+                onClick={() => {
+                  setPreviewModuleId(mid);
+                  setPreviewOpen(true);
+                }}
+              >
+                {mid} · {subj?.shortTh} ({mod?.shortTitleTh})
+              </button>
+            );
+          })}
+        </div>
+
+        {previewOpen &&
+          (previewLoading ? (
+            <div style={{ textAlign: 'center', padding: 28 }}>
+              <RefreshCw size={24} color="#E11D48" />
+              <p className="section-sub" style={{ marginTop: 8 }}>
+                กำลังโหลดข้อสอบ 150 ข้อของบท {previewModuleId}...
+              </p>
+            </div>
+          ) : (
+            previewPack && (
+              <QuestionBankPreview
+                key={previewModuleId}
+                moduleId={previewModuleId}
+                moduleTitle={MODULE_MAP[previewModuleId]?.titleTh || previewModuleId}
+                questionsByTier={previewPack.questions}
+              />
+            )
+          ))}
+      </section>
 
       {/* 14-day study consistency chart + Quick parent talking points */}
       <div className="grid-2">

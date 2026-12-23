@@ -3,12 +3,14 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Eye,
   Lock,
   Play,
   RotateCcw,
   ShieldCheck,
   TrendingUp
 } from 'lucide-react';
+import { MODULE_MAP } from '../data/curriculum';
 import { getRequiredQuestionCount, isTierUnlocked } from '../services/firestoreService';
 import type {
   DifficultyTier,
@@ -18,6 +20,7 @@ import type {
   SubSkillStat,
   TestAttempt
 } from '../types';
+import { QuestionBankPreview } from './QuestionBankPreview';
 
 interface TieredExamRunnerProps {
   moduleId: string;
@@ -82,6 +85,7 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
     subSkills: Record<string, SubSkillStat>;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [parentPreviewTier, setParentPreviewTier] = useState<DifficultyTier | null>(null);
 
   const testsUnlocked = Boolean(progress?.testsUnlocked);
   const stagesDone = progress?.completedGameStages?.length ?? 0;
@@ -231,7 +235,23 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
     };
   }, [progress]);
 
+  if (parentPreviewTier) {
+    return (
+      <QuestionBankPreview
+        moduleId={moduleId}
+        moduleTitle={MODULE_MAP[moduleId]?.titleTh || moduleId}
+        questionsByTier={questionsByTier}
+        initialTier={parentPreviewTier}
+        onClose={() => setParentPreviewTier(null)}
+      />
+    );
+  }
+
   if (!testsUnlocked) {
+    const totalCount =
+      (questionsByTier.easy?.length ?? 0) +
+      (questionsByTier.medium?.length ?? 0) +
+      (questionsByTier.hard?.length ?? 0);
     return (
       <div className="game-arena" style={{ textAlign: 'center' }}>
         <Lock size={44} color="#D97706" />
@@ -251,9 +271,18 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
             />
           </div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={onGoToGames}>
-          กลับไปเล่นเกมทบทวนให้ครบ 5 ด่าน
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={onGoToGames}>
+            กลับไปเล่นเกมทบทวนให้ครบ 5 ด่าน
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setParentPreviewTier('easy')}
+          >
+            <Eye size={16} /> โหมดคุณแม่: ดูตัวอย่างข้อสอบ &amp; เฉลย ({totalCount} ข้อ)
+          </button>
+        </div>
       </div>
     );
   }
@@ -497,6 +526,13 @@ export const TieredExamRunner: React.FC<TieredExamRunnerProps> = ({
                     <ShieldCheck size={16} /> มาราธอนครบ {bankSize} ข้อ
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setParentPreviewTier(tier)}
+                >
+                  <Eye size={15} /> ดูตัวอย่างข้อสอบ (คุณแม่)
+                </button>
               </div>
             </div>
           </div>
