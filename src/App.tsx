@@ -41,7 +41,14 @@ import {
   SUBJECT_MAP,
   SUBJECTS
 } from './data/curriculum';
-import { getModuleContent, getQuestionCountByModule, isModulePlayable } from './data/contentRegistry';
+import {
+  getCachedModuleContent,
+  getQuestionCountByModule,
+  getTotalAvailableQuestions,
+  isModulePlayable,
+  loadModuleContent,
+  PLAYABLE_MODULE_IDS
+} from './data/contentRegistry';
 import {
   awardStudyActivity,
   computeDiagnostics,
@@ -59,6 +66,7 @@ import type {
   ExamMode,
   ExamQuestion,
   LearnerProfile,
+  ModuleContentPack,
   ReviewQueueItem,
   SubjectId,
   TestAttempt
@@ -94,6 +102,43 @@ export const App: React.FC = () => {
   const [activeModuleId, setActiveModuleId] = useState<string>('M1');
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceSubTab>('lesson');
   const [breakTimerSec, setBreakTimerSec] = useState<number | null>(null);
+  const [activePack, setActivePack] = useState<ModuleContentPack | null>(() =>
+    getCachedModuleContent('M1')
+  );
+  const [packLoading, setPackLoading] = useState<boolean>(false);
+
+  // Lazy-load the selected module's content pack chunk on demand
+  useEffect(() => {
+    let cancelled = false;
+    const cached = getCachedModuleContent(activeModuleId);
+    if (cached) {
+      setActivePack(cached);
+      setPackLoading(false);
+      return;
+    }
+    if (!isModulePlayable(activeModuleId)) {
+      setActivePack(null);
+      setPackLoading(false);
+      return;
+    }
+    setPackLoading(true);
+    loadModuleContent(activeModuleId)
+      .then((pack) => {
+        if (!cancelled) {
+          setActivePack(pack);
+          setPackLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActivePack(null);
+          setPackLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModuleId]);
 
   // Normalize 127.0.0.1 -> localhost on load for Firebase Auth compatibility
   useEffect(() => {
@@ -383,7 +428,6 @@ export const App: React.FC = () => {
 
   const activeModuleInfo = MODULE_MAP[activeModuleId] || MODULES[0];
   const activeSubjectInfo = SUBJECT_MAP[activeModuleInfo.subjectId];
-  const activePack = getModuleContent(activeModuleInfo.id);
   const activeProgress = bundle.progressByModule[activeModuleInfo.id];
 
   return (
@@ -669,18 +713,20 @@ export const App: React.FC = () => {
                   </div>
                 </section>
 
-                {/* Quick Playable Pilot Modules */}
+                {/* Quick Playable Modules */}
                 <section style={{ marginBottom: 28 }}>
                   <div className="section-header">
                     <div>
-                      <h2 className="section-title">บทนำร่อง 5 วิชาที่เปิดให้เข้าเรียนและเล่นเกม 5 ด่านได้ทันที</h2>
+                      <h2 className="section-title">
+                        บทเรียนพร้อมเรียนทันที {PLAYABLE_MODULE_IDS.length} บท ({getTotalAvailableQuestions().toLocaleString()} ข้อสอบเต็มคลัง)
+                      </h2>
                       <p className="section-sub">
-                        ลองอ่านการ์ดสไตล์โซเชียล เล่นเกมครบ 5 ด่านเพื่อปลดล็อคแบบทดสอบ และดูผลวิเคราะห์จุดเด่น–จุดด้อยได้เลย
+                        ครบแผนเดือนที่ 1–2 ทุกบทมีการ์ดสรุปสไตล์โซเชียล เกมทบทวน 5 ด่าน และข้อสอบ 150 ข้อ (50/50/50) พร้อมเฉลยละเอียด
                       </p>
                     </div>
                   </div>
-                  <div className="grid-5">
-                    {['M1', 'S1', 'E1', 'T1', 'C1'].map((mid) => {
+                  <div className="grid-3">
+                    {PLAYABLE_MODULE_IDS.map((mid) => {
                       const m = MODULE_MAP[mid];
                       const s = SUBJECT_MAP[m.subjectId];
                       const p = bundle.progressByModule[mid];
@@ -704,7 +750,7 @@ export const App: React.FC = () => {
                             {m.shortTitleTh}
                           </div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                            เกม {stages}/5 ด่าน · {p?.testsUnlocked ? 'ข้อสอบเปิดแล้ว' : 'ล็อคข้อสอบ'}
+                            เกม {stages}/5 ด่าน · คลัง 150 ข้อ · {p?.testsUnlocked ? 'ข้อสอบเปิดแล้ว' : 'ล็อคข้อสอบ'}
                           </div>
                           <button
                             type="button"
@@ -955,22 +1001,29 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {!activePack ? (
+                {packLoading ? (
+                  <div className="game-arena" style={{ textAlign: 'center', padding: '42px 24px' }}>
+                    <RefreshCw size={32} color="#E11D48" />
+                    <p className="section-sub" style={{ marginTop: 10 }}>
+                      กำลังโหลดบทเรียน เกม 5 ด่าน และคลังข้อสอบ 150 ข้อของบท {activeModuleInfo.id}...
+                    </p>
+                  </div>
+                ) : !activePack ? (
                   <div className="game-arena" style={{ textAlign: 'center' }}>
                     <Trophy size={42} color="#D97706" />
-                    <h3 style={{ marginTop: 10 }}>บทเรียน {activeModuleInfo.id} อยู่ในคิวจัดทำเนื้อหาเฟส 4</h3>
-                    <p className="section-sub" style={{ maxWidth: 520, margin: '8px auto 18px' }}>
-                      โครงสร้างทักษะย่อยของบทนี้พร้อมแล้ว: {activeModuleInfo.subSkills.join(' · ')} — ตอนนี้คุณแม่และน้องสามารถทดลองเรียนและเล่นเกมครบวงจรได้ในบทนำร่อง <strong>M1, S1, E1, T1 และ C1</strong> ก่อนครับ!
+                    <h3 style={{ marginTop: 10 }}>บทเรียน {activeModuleInfo.id} อยู่ในคิวจัดทำเนื้อหาเฟสถัดไป</h3>
+                    <p className="section-sub" style={{ maxWidth: 540, margin: '8px auto 18px' }}>
+                      โครงสร้างทักษะย่อยของบทนี้พร้อมแล้ว: {activeModuleInfo.subSkills.join(' · ')} — ตอนนี้มีบทเรียนเต็มคลัง 150 ข้อพร้อมเรียนแล้วทั้งหมด <strong>{PLAYABLE_MODULE_IDS.length} บท ({getTotalAvailableQuestions().toLocaleString()} ข้อ)</strong>:
                     </p>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      {['M1', 'S1', 'E1', 'T1', 'C1'].map((pid) => (
+                      {PLAYABLE_MODULE_IDS.map((pid) => (
                         <button
                           key={pid}
                           type="button"
                           className="btn btn-primary btn-sm"
                           onClick={() => openModule(pid, 'lesson')}
                         >
-                          ทดลองบท {pid}
+                          เรียนบท {pid}
                         </button>
                       ))}
                     </div>

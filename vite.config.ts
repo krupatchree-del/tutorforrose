@@ -9,6 +9,23 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            return 'firebase-vendor';
+          }
+          if (id.includes('node_modules/react') || id.includes('node_modules/lucide-react')) {
+            return 'ui-vendor';
+          }
+          const packMatch = id.match(/src\/data\/packs\/([a-z0-9]+Pack)\.ts$/i);
+          if (packMatch) {
+            return `pack-${packMatch[1].toLowerCase()}`;
+          }
+          return undefined;
+        }
+      }
+    }
   }
 });

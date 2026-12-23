@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RefreshCw, Sparkles } from 'lucide-react';
-import { getAllQuestionsMap } from '../data/contentRegistry';
+import { loadQuestionsForModules } from '../data/contentRegistry';
 import { getTodayIso, SUBJECT_MAP } from '../data/curriculum';
 import type { ExamQuestion, ReviewQueueItem } from '../types';
 
@@ -11,28 +11,63 @@ interface WarmupClinicProps {
   onMarkWarmupDone: () => Promise<void>;
 }
 
+const FALLBACK_MODULES = ['M1', 'S1', 'E1', 'T1', 'C1'];
+const FALLBACK_IDS = ['M1-E-01', 'S1-E-01', 'E1-E-01', 'T1-E-01', 'C1-E-01'];
+
 export const WarmupClinic: React.FC<WarmupClinicProps> = ({
   reviewQueue,
   warmupDoneToday,
   onCompleteItem,
   onMarkWarmupDone
 }) => {
-  const questionsMap = useMemo(() => getAllQuestionsMap(), []);
   const today = getTodayIso();
+  const [questionsMap, setQuestionsMap] = useState<Record<string, ExamQuestion>>({});
+  const [loading, setLoading] = useState(true);
+
+  const dueQueueItems = useMemo(
+    () => reviewQueue.filter((r) => r.status === 'due' && r.nextReviewDate <= today),
+    [reviewQueue, today]
+  );
+
+  const moduleIdsKey = useMemo(() => {
+    const ids =
+      dueQueueItems.length > 0
+        ? Array.from(new Set(dueQueueItems.map((r) => r.moduleId)))
+        : FALLBACK_MODULES;
+    return ids.sort().join(',');
+  }, [dueQueueItems]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const ids = moduleIdsKey ? moduleIdsKey.split(',') : FALLBACK_MODULES;
+    loadQuestionsForModules(ids)
+      .then((map) => {
+        if (!cancelled) {
+          setQuestionsMap(map);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [moduleIdsKey]);
 
   const dueEntries = useMemo(() => {
-    const due = reviewQueue
-      .filter((r) => r.status === 'due' && r.nextReviewDate <= today && questionsMap[r.questionId])
+    const due = dueQueueItems
+      .filter((r) => Boolean(questionsMap[r.questionId]))
       .map((r) => ({ queueItem: r, question: questionsMap[r.questionId] }));
 
     if (due.length > 0) return due;
 
-    // If queue is empty, offer a curated 5-question cross-subject memory booster
-    const fallbackIds = ['M1-E-01', 'S1-E-01', 'E1-E-01', 'T1-E-01', 'C1-E-01'];
-    return fallbackIds
-      .filter((id) => Boolean(questionsMap[id]))
-      .map((id) => ({ queueItem: null as ReviewQueueItem | null, question: questionsMap[id] }));
-  }, [reviewQueue, questionsMap, today]);
+    return FALLBACK_IDS.filter((id) => Boolean(questionsMap[id])).map((id) => ({
+      queueItem: null as ReviewQueueItem | null,
+      question: questionsMap[id]
+    }));
+  }, [dueQueueItems, questionsMap]);
 
   const [idx, setIdx] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -85,7 +120,14 @@ export const WarmupClinic: React.FC<WarmupClinicProps> = ({
         )}
       </div>
 
-      {finished || !current ? (
+      {loading ? (
+        <div className="game-arena" style={{ textAlign: 'center', padding: '42px 24px' }}>
+          <RefreshCw size={32} color="#E11D48" />
+          <p className="section-sub" style={{ marginTop: 10 }}>
+            กำลังเตรียมชุดข้อสอบ Warm-up ทบทวนความจำ...
+          </p>
+        </div>
+      ) : finished || !current ? (
         <div className="game-arena" style={{ textAlign: 'center' }}>
           <Sparkles size={44} color="#059669" />
           <h3 style={{ marginTop: 10 }}>อุ่นเครื่อง Warm-up เสร็จแล้ว! (+40 XP)</h3>

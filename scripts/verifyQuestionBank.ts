@@ -1,18 +1,17 @@
 import { MODULES } from '../src/data/curriculum';
-import { getModuleContent } from '../src/data/contentRegistry';
+import { loadModuleContent, PLAYABLE_MODULE_IDS } from '../src/data/contentRegistry';
 
-const PILOT_IDS = ['M1', 'S1', 'E1', 'T1', 'C1'];
 const TIERS = ['easy', 'medium', 'hard'] as const;
 
 let totalQuestions = 0;
-let errors: string[] = [];
+const errors: string[] = [];
 
 const seenIds = new Set<string>();
 const seenPrompts = new Set<string>();
 
-for (const mid of PILOT_IDS) {
+for (const mid of PLAYABLE_MODULE_IDS) {
   const mod = MODULES.find((m) => m.id === mid);
-  const pack = getModuleContent(mid);
+  const pack = await loadModuleContent(mid);
   if (!mod || !pack) {
     errors.push(`Missing module or pack for ${mid}`);
     continue;
@@ -20,6 +19,15 @@ for (const mid of PILOT_IDS) {
 
   if (pack.lessonCards.length < 5) {
     errors.push(`${mid}: expected >= 5 lesson cards, got ${pack.lessonCards.length}`);
+  }
+  if (pack.games.stage1Swipe.items.length < 5) {
+    errors.push(`${mid}: stage1Swipe expected >= 5 items`);
+  }
+  if (pack.games.stage2Match.pairs.length < 4) {
+    errors.push(`${mid}: stage2Match expected >= 4 pairs`);
+  }
+  if (pack.games.stage5Boss.questions.length < 3) {
+    errors.push(`${mid}: stage5Boss expected >= 3 questions`);
   }
 
   const validSubSkills = new Set(mod.subSkills);
@@ -77,7 +85,8 @@ for (const mid of PILOT_IDS) {
   );
 }
 
-console.log(`\nTotal verified pilot questions: ${totalQuestions}`);
+console.log(`\nTotal verified modules: ${PLAYABLE_MODULE_IDS.length}`);
+console.log(`Total verified questions: ${totalQuestions}`);
 
 if (errors.length > 0) {
   console.error(`\nFAILED with ${errors.length} error(s):`);
@@ -87,4 +96,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log('ALL PILOT QUESTION BANK CHECKS PASSED 100%!');
+console.log('ALL QUESTION BANK CHECKS PASSED 100%!');

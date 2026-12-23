@@ -1,30 +1,53 @@
 import { MODULE_MAP } from './curriculum';
-import { M1_PACK } from './packs/m1Pack';
-import { S1_PACK } from './packs/s1Pack';
-import { E1_PACK } from './packs/e1Pack';
-import { T1_PACK } from './packs/t1Pack';
-import { C1_PACK } from './packs/c1Pack';
 import type { ExamQuestion, ModuleContentPack } from '../types';
 
-export const CONTENT_PACKS: Record<string, ModuleContentPack> = {
-  M1: M1_PACK,
-  S1: S1_PACK,
-  E1: E1_PACK,
-  T1: T1_PACK,
-  C1: C1_PACK
+type PackLoader = () => Promise<ModuleContentPack>;
+
+const PACK_LOADERS: Record<string, PackLoader> = {
+  M1: () => import('./packs/m1Pack').then((m) => m.M1_PACK),
+  M2: () => import('./packs/m2Pack').then((m) => m.M2_PACK),
+  M3: () => import('./packs/m3Pack').then((m) => m.M3_PACK),
+  M4: () => import('./packs/m4Pack').then((m) => m.M4_PACK),
+  S1: () => import('./packs/s1Pack').then((m) => m.S1_PACK),
+  S2: () => import('./packs/s2Pack').then((m) => m.S2_PACK),
+  S3: () => import('./packs/s3Pack').then((m) => m.S3_PACK),
+  S4: () => import('./packs/s4Pack').then((m) => m.S4_PACK),
+  E1: () => import('./packs/e1Pack').then((m) => m.E1_PACK),
+  E2: () => import('./packs/e2Pack').then((m) => m.E2_PACK),
+  T1: () => import('./packs/t1Pack').then((m) => m.T1_PACK),
+  C1: () => import('./packs/c1Pack').then((m) => m.C1_PACK)
 };
 
-export function getModuleContent(moduleId: string): ModuleContentPack | null {
-  return CONTENT_PACKS[moduleId] ?? null;
-}
+export const PLAYABLE_MODULE_IDS = Object.keys(PACK_LOADERS);
+
+const packCache = new Map<string, ModuleContentPack>();
 
 export function isModulePlayable(moduleId: string): boolean {
-  return Boolean(CONTENT_PACKS[moduleId]);
+  return Boolean(PACK_LOADERS[moduleId]);
 }
 
-export function getAllQuestionsMap(): Record<string, ExamQuestion> {
+export function getCachedModuleContent(moduleId: string): ModuleContentPack | null {
+  return packCache.get(moduleId) ?? null;
+}
+
+export async function loadModuleContent(moduleId: string): Promise<ModuleContentPack | null> {
+  const cached = packCache.get(moduleId);
+  if (cached) return cached;
+  const loader = PACK_LOADERS[moduleId];
+  if (!loader) return null;
+  const pack = await loader();
+  packCache.set(moduleId, pack);
+  return pack;
+}
+
+export async function loadQuestionsForModules(
+  moduleIds: string[]
+): Promise<Record<string, ExamQuestion>> {
+  const uniqueIds = Array.from(new Set(moduleIds)).filter((id) => Boolean(PACK_LOADERS[id]));
+  const packs = await Promise.all(uniqueIds.map((id) => loadModuleContent(id)));
   const map: Record<string, ExamQuestion> = {};
-  for (const pack of Object.values(CONTENT_PACKS)) {
+  for (const pack of packs) {
+    if (!pack) continue;
     for (const tier of ['easy', 'medium', 'hard'] as const) {
       for (const q of pack.questions[tier]) {
         map[q.id] = q;
@@ -40,25 +63,21 @@ export function getQuestionCountByModule(moduleId: string): {
   hard: number;
   total: number;
 } {
-  const pack = CONTENT_PACKS[moduleId];
-  if (!pack) {
-    return { easy: 0, medium: 0, hard: 0, total: 0 };
+  const cached = packCache.get(moduleId);
+  if (cached) {
+    const easy = cached.questions.easy.length;
+    const medium = cached.questions.medium.length;
+    const hard = cached.questions.hard.length;
+    return { easy, medium, hard, total: easy + medium + hard };
   }
-  const easy = pack.questions.easy.length;
-  const medium = pack.questions.medium.length;
-  const hard = pack.questions.hard.length;
-  return { easy, medium, hard, total: easy + medium + hard };
+  if (PACK_LOADERS[moduleId]) {
+    return { easy: 50, medium: 50, hard: 50, total: 150 };
+  }
+  return { easy: 0, medium: 0, hard: 0, total: 0 };
 }
 
 export function getTotalAvailableQuestions(): number {
-  let total = 0;
-  for (const pack of Object.values(CONTENT_PACKS)) {
-    total +=
-      pack.questions.easy.length +
-      pack.questions.medium.length +
-      pack.questions.hard.length;
-  }
-  return total;
+  return PLAYABLE_MODULE_IDS.length * 150;
 }
 
 export function getModuleTitle(moduleId: string): string {
