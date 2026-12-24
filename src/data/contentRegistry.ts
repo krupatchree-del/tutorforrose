@@ -11,6 +11,7 @@ const PACK_LOADERS: Record<string, PackLoader> = {
   M5: () => import('./packs/m5Pack').then((m) => m.M5_PACK),
   M6: () => import('./packs/m6Pack').then((m) => m.M6_PACK),
   M7: () => import('./packs/m7Pack').then((m) => m.M7_PACK),
+  M8: () => import('./packs/m8Pack').then((m) => m.M8_PACK),
   S1: () => import('./packs/s1Pack').then((m) => m.S1_PACK),
   S2: () => import('./packs/s2Pack').then((m) => m.S2_PACK),
   S3: () => import('./packs/s3Pack').then((m) => m.S3_PACK),
@@ -18,13 +19,21 @@ const PACK_LOADERS: Record<string, PackLoader> = {
   S5: () => import('./packs/s5Pack').then((m) => m.S5_PACK),
   S6: () => import('./packs/s6Pack').then((m) => m.S6_PACK),
   S7: () => import('./packs/s7Pack').then((m) => m.S7_PACK),
+  S8: () => import('./packs/s8Pack').then((m) => m.S8_PACK),
   E1: () => import('./packs/e1Pack').then((m) => m.E1_PACK),
   E2: () => import('./packs/e2Pack').then((m) => m.E2_PACK),
   E3: () => import('./packs/e3Pack').then((m) => m.E3_PACK),
   E4: () => import('./packs/e4Pack').then((m) => m.E4_PACK),
+  E5: () => import('./packs/e5Pack').then((m) => m.E5_PACK),
+  E6: () => import('./packs/e6Pack').then((m) => m.E6_PACK),
   T1: () => import('./packs/t1Pack').then((m) => m.T1_PACK),
   T2: () => import('./packs/t2Pack').then((m) => m.T2_PACK),
-  C1: () => import('./packs/c1Pack').then((m) => m.C1_PACK)
+  T3: () => import('./packs/t3Pack').then((m) => m.T3_PACK),
+  T4: () => import('./packs/t4Pack').then((m) => m.T4_PACK),
+  C1: () => import('./packs/c1Pack').then((m) => m.C1_PACK),
+  C2: () => import('./packs/c2Pack').then((m) => m.C2_PACK),
+  C3: () => import('./packs/c3Pack').then((m) => m.C3_PACK),
+  C4: () => import('./packs/c4Pack').then((m) => m.C4_PACK)
 };
 
 export const PLAYABLE_MODULE_IDS = Object.keys(PACK_LOADERS);
