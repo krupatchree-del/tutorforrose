@@ -8,13 +8,22 @@ const PACK_LOADERS: Record<string, PackLoader> = {
   M2: () => import('./packs/m2Pack').then((m) => m.M2_PACK),
   M3: () => import('./packs/m3Pack').then((m) => m.M3_PACK),
   M4: () => import('./packs/m4Pack').then((m) => m.M4_PACK),
+  M5: () => import('./packs/m5Pack').then((m) => m.M5_PACK),
+  M6: () => import('./packs/m6Pack').then((m) => m.M6_PACK),
+  M7: () => import('./packs/m7Pack').then((m) => m.M7_PACK),
   S1: () => import('./packs/s1Pack').then((m) => m.S1_PACK),
   S2: () => import('./packs/s2Pack').then((m) => m.S2_PACK),
   S3: () => import('./packs/s3Pack').then((m) => m.S3_PACK),
   S4: () => import('./packs/s4Pack').then((m) => m.S4_PACK),
+  S5: () => import('./packs/s5Pack').then((m) => m.S5_PACK),
+  S6: () => import('./packs/s6Pack').then((m) => m.S6_PACK),
+  S7: () => import('./packs/s7Pack').then((m) => m.S7_PACK),
   E1: () => import('./packs/e1Pack').then((m) => m.E1_PACK),
   E2: () => import('./packs/e2Pack').then((m) => m.E2_PACK),
+  E3: () => import('./packs/e3Pack').then((m) => m.E3_PACK),
+  E4: () => import('./packs/e4Pack').then((m) => m.E4_PACK),
   T1: () => import('./packs/t1Pack').then((m) => m.T1_PACK),
+  T2: () => import('./packs/t2Pack').then((m) => m.T2_PACK),
   C1: () => import('./packs/c1Pack').then((m) => m.C1_PACK)
 };
 
