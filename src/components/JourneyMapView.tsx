@@ -29,6 +29,7 @@ import {
   type JourneyMilestone
 } from '../data/journeyMap';
 import type { DailyLog, JourneyState, LearnerProfile, ModuleProgress } from '../types';
+import { PirateTreasureMap } from './PirateTreasureMap';
 
 export interface JourneyMapViewProps {
   profile: LearnerProfile;
@@ -75,6 +76,7 @@ export const JourneyMapView: React.FC<JourneyMapViewProps> = ({
 
   const [selectedKingdomId, setSelectedKingdomId] = useState<number>(initialKingdom);
   const [selectedDayNum, setSelectedDayNum] = useState<number>(currentDayNum);
+  const [mapStyle, setMapStyle] = useState<'pirate' | 'grid'>('pirate');
   const [rewardFilter, setRewardFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [celebrationMsg, setCelebrationMsg] = useState<string | null>(null);
 
@@ -389,156 +391,198 @@ export const JourneyMapView: React.FC<JourneyMapViewProps> = ({
         </div>
       </section>
 
-      {/* Main Split: Winding Trail Map + Sticky Daily Quest Card */}
-      <div className="journey-split">
-        {/* Left: Winding Trail Map for Selected Kingdom */}
-        <section className="surface-card journey-map-board">
-          <div
-            className="kingdom-banner"
-            style={{ background: selectedKingdom.gradient, borderColor: `${selectedKingdom.accentColor}40` }}
+      {/* Map Style Toggle Bar */}
+      <div className="map-style-bar">
+        <div>
+          <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            🗺️ แผนที่ล่าขุมทรัพย์ · {selectedKingdom.nameTh}
+          </h2>
+          <p className="section-sub">
+            เห็นตำแหน่งเดินจริงทุกวันบนเกาะมหาสมบัติ พร้อมตราครั่ง ⭐ ช่องที่ผ่านแล้ว และ ❌ จุดหีบสมบัติรางวัล
+          </p>
+        </div>
+
+        <div className="map-style-toggle" role="tablist" aria-label="เลือกรูปแบบแผนที่">
+          <button
+            type="button"
+            className={`map-style-btn ${mapStyle === 'pirate' ? 'active' : ''}`}
+            onClick={() => setMapStyle('pirate')}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontSize: '2.1rem' }}>{selectedKingdom.emoji}</span>
-              <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: selectedKingdom.accentColor }}>
-                  DAY {selectedKingdom.startDay} – DAY {selectedKingdom.endDay} · เดือนที่ {selectedKingdom.month}
+            🏴‍☠️ แผนที่โจรสลัดผจญภัย
+          </button>
+          <button
+            type="button"
+            className={`map-style-btn ${mapStyle === 'grid' ? 'active' : ''}`}
+            onClick={() => setMapStyle('grid')}
+          >
+            📋 โหมดตารางรายสัปดาห์
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split: Pirate Treasure Map (or Grid) + Sticky Daily Quest Scroll */}
+      <div className="journey-split">
+        {/* Left: Illustrated Pirate Treasure Map OR Weekly Grid */}
+        {mapStyle === 'pirate' ? (
+          <PirateTreasureMap
+            kingdom={selectedKingdom}
+            days={kingdomDays}
+            dayStatusMap={dayStatusMap}
+            currentDayNum={currentDayNum}
+            selectedDayNum={selectedDay.dayNumber}
+            totalClearedDays={totalClearedDays}
+            studentName={profile.studentName}
+            onSelectDay={(d) => setSelectedDayNum(d)}
+          />
+        ) : (
+          <section className="surface-card journey-map-board">
+            <div
+              className="kingdom-banner"
+              style={{ background: selectedKingdom.gradient, borderColor: `${selectedKingdom.accentColor}40` }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: '2.1rem' }}>{selectedKingdom.emoji}</span>
+                <div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: selectedKingdom.accentColor }}>
+                    DAY {selectedKingdom.startDay} – DAY {selectedKingdom.endDay} · เดือนที่ {selectedKingdom.month}
+                  </div>
+                  <h2 style={{ fontSize: '1.2rem', marginTop: 2 }}>{selectedKingdom.nameTh}</h2>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {selectedKingdom.targetSummaryTh}
+                  </p>
                 </div>
-                <h2 style={{ fontSize: '1.2rem', marginTop: 2 }}>{selectedKingdom.nameTh}</h2>
-                <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {selectedKingdom.targetSummaryTh}
-                </p>
               </div>
             </div>
-          </div>
 
-          {/* Map Legend */}
-          <div className="journey-legend">
-            <span className="legend-item">
-              <span className="legend-dot cleared"><Check size={11} /></span> ผ่านจุดนี้แล้ว (มีดาว ⭐)
-            </span>
-            <span className="legend-item">
-              <span className="legend-dot today" /> จุดวันนี้ (Day {currentDayNum})
-            </span>
-            <span className="legend-item">
-              <span className="legend-dot chest">🎁</span> จุดหีบสมบัติรางวัล
-            </span>
-            <span className="legend-item">
-              <span className="legend-dot progress" /> กำลังทำบางส่วน
-            </span>
-          </div>
+            {/* Map Legend */}
+            <div className="journey-legend">
+              <span className="legend-item">
+                <span className="legend-dot cleared"><Check size={11} /></span> ผ่านจุดนี้แล้ว (มีดาว ⭐)
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot today" /> จุดวันนี้ (Day {currentDayNum})
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot chest">🎁</span> จุดหีบสมบัติรางวัล
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot progress" /> กำลังทำบางส่วน
+              </span>
+            </div>
 
-          {/* Winding Week Rows */}
-          <div className="journey-weeks-stack">
-            {kingdomWeeks.map((wk, idx) => {
-              const reversed = idx % 2 === 1;
-              const orderedDays = reversed ? [...wk.days].reverse() : wk.days;
-              const weekClearedCount = wk.days.filter((d) => dayStatusMap[d.dayNumber]?.cleared).length;
+            {/* Winding Week Rows */}
+            <div className="journey-weeks-stack">
+              {kingdomWeeks.map((wk, idx) => {
+                const reversed = idx % 2 === 1;
+                const orderedDays = reversed ? [...wk.days].reverse() : wk.days;
+                const weekClearedCount = wk.days.filter((d) => dayStatusMap[d.dayNumber]?.cleared).length;
 
-              return (
-                <div key={wk.weekNumber} className="journey-week-block">
-                  <div className="journey-week-header">
-                    <div>
-                      <span className="week-pill">สัปดาห์ที่ {wk.weekNumber}</span>
-                      <strong style={{ marginLeft: 8, fontSize: '0.94rem' }}>{wk.themeTh}</strong>
+                return (
+                  <div key={wk.weekNumber} className="journey-week-block">
+                    <div className="journey-week-header">
+                      <div>
+                        <span className="week-pill">สัปดาห์ที่ {wk.weekNumber}</span>
+                        <strong style={{ marginLeft: 8, fontSize: '0.94rem' }}>{wk.themeTh}</strong>
+                      </div>
+                      <span className="week-progress-text">
+                        {weekClearedCount === 7 ? '⭐ ครบ 7/7 วัน!' : `ผ่าน ${weekClearedCount}/7 วัน`}
+                      </span>
                     </div>
-                    <span className="week-progress-text">
-                      {weekClearedCount === 7 ? '⭐ ครบ 7/7 วัน!' : `ผ่าน ${weekClearedCount}/7 วัน`}
-                    </span>
-                  </div>
 
-                  <div className={`trail-row ${reversed ? 'is-reversed' : ''}`}>
-                    {orderedDays.map((day) => {
-                      const st = dayStatusMap[day.dayNumber];
-                      const isToday = day.dayNumber === currentDayNum;
-                      const isSelected = day.dayNumber === selectedDay.dayNumber;
-                      const milestone = MILESTONE_BY_DAY[day.dayNumber];
-                      const milestoneUnlocked = milestone
-                        ? totalClearedDays >= milestone.requiredClearedDays
-                        : false;
+                    <div className={`trail-row ${reversed ? 'is-reversed' : ''}`}>
+                      {orderedDays.map((day) => {
+                        const st = dayStatusMap[day.dayNumber];
+                        const isToday = day.dayNumber === currentDayNum;
+                        const isSelected = day.dayNumber === selectedDay.dayNumber;
+                        const milestone = MILESTONE_BY_DAY[day.dayNumber];
+                        const milestoneUnlocked = milestone
+                          ? totalClearedDays >= milestone.requiredClearedDays
+                          : false;
 
-                      return (
-                        <button
-                          key={day.dayNumber}
-                          type="button"
-                          className={[
-                            'trail-node',
-                            st?.cleared ? 'is-cleared' : '',
-                            st?.inProgress ? 'is-progress' : '',
-                            isToday ? 'is-today' : '',
-                            isSelected ? 'is-selected' : '',
-                            milestone ? 'is-milestone' : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          onClick={() => setSelectedDayNum(day.dayNumber)}
-                          title={`Day ${day.dayNumber} (${day.shortDateTh}): ${day.titleTh}`}
-                        >
-                          {/* Top Status Icon / Pin */}
-                          <div className="trail-node-badge-row">
-                            <span className="trail-day-num">D{day.dayNumber}</span>
-                            {st?.cleared ? (
-                              <span className="trail-stamp-star" aria-label="ผ่านแล้ว">
-                                ⭐
-                              </span>
-                            ) : isToday ? (
-                              <span className="trail-today-pin" aria-label="วันนี้">
-                                วันนี้
-                              </span>
-                            ) : milestone ? (
-                              <span className="trail-chest-mini" title={milestone.titleTh}>
-                                {milestoneUnlocked ? '🎁' : '🔒'}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {/* Center Circle / Chest */}
-                          <div className="trail-medallion">
-                            {st?.cleared ? (
-                              <CheckCircle2 size={22} />
-                            ) : milestone ? (
-                              <span style={{ fontSize: '1.25rem' }}>{milestone.emoji}</span>
-                            ) : isToday ? (
-                              <MapPin size={20} />
-                            ) : (
-                              <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                                {day.focusModuleIds[0]}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Subject Color Dots + Short Date */}
-                          <div className="trail-node-meta">
-                            <div className="trail-subject-dots">
-                              {day.primarySubjects.slice(0, 3).map((sid) => (
-                                <span
-                                  key={sid}
-                                  className="subject-dot"
-                                  style={{ background: SUBJECT_MAP[sid].color }}
-                                  title={SUBJECT_MAP[sid].nameTh}
-                                />
-                              ))}
+                        return (
+                          <button
+                            key={day.dayNumber}
+                            type="button"
+                            className={[
+                              'trail-node',
+                              st?.cleared ? 'is-cleared' : '',
+                              st?.inProgress ? 'is-progress' : '',
+                              isToday ? 'is-today' : '',
+                              isSelected ? 'is-selected' : '',
+                              milestone ? 'is-milestone' : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                            onClick={() => setSelectedDayNum(day.dayNumber)}
+                            title={`Day ${day.dayNumber} (${day.shortDateTh}): ${day.titleTh}`}
+                          >
+                            {/* Top Status Icon / Pin */}
+                            <div className="trail-node-badge-row">
+                              <span className="trail-day-num">D{day.dayNumber}</span>
+                              {st?.cleared ? (
+                                <span className="trail-stamp-star" aria-label="ผ่านแล้ว">
+                                  ⭐
+                                </span>
+                              ) : isToday ? (
+                                <span className="trail-today-pin" aria-label="วันนี้">
+                                  วันนี้
+                                </span>
+                              ) : milestone ? (
+                                <span className="trail-chest-mini" title={milestone.titleTh}>
+                                  {milestoneUnlocked ? '🎁' : '🔒'}
+                                </span>
+                              ) : null}
                             </div>
-                            <span className="trail-date">{day.shortDateTh}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
 
-                  {/* S-Curve Turn Connector Cue between weeks */}
-                  {idx < kingdomWeeks.length - 1 && (
-                    <div className={`trail-turn-connector ${reversed ? 'align-left' : 'align-right'}`}>
-                      <span>{reversed ? '↙ ลงสู่สัปดาห์ถัดไป' : '↘ ลงสู่สัปดาห์ถัดไป'}</span>
+                            {/* Center Circle / Chest */}
+                            <div className="trail-medallion">
+                              {st?.cleared ? (
+                                <CheckCircle2 size={22} />
+                              ) : milestone ? (
+                                <span style={{ fontSize: '1.25rem' }}>{milestone.emoji}</span>
+                              ) : isToday ? (
+                                <MapPin size={20} />
+                              ) : (
+                                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                                  {day.focusModuleIds[0]}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Subject Color Dots + Short Date */}
+                            <div className="trail-node-meta">
+                              <div className="trail-subject-dots">
+                                {day.primarySubjects.slice(0, 3).map((sid) => (
+                                  <span
+                                    key={sid}
+                                    className="subject-dot"
+                                    style={{ background: SUBJECT_MAP[sid].color }}
+                                    title={SUBJECT_MAP[sid].nameTh}
+                                  />
+                                ))}
+                              </div>
+                              <span className="trail-date">{day.shortDateTh}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
+
+                    {/* S-Curve Turn Connector Cue between weeks */}
+                    {idx < kingdomWeeks.length - 1 && (
+                      <div className={`trail-turn-connector ${reversed ? 'align-left' : 'align-right'}`}>
+                        <span>{reversed ? '↙ ลงสู่สัปดาห์ถัดไป' : '↘ ลงสู่สัปดาห์ถัดไป'}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Right: Sticky Daily Quest Detail Panel */}
-        <aside className="surface-card journey-quest-panel">
+        <aside className={`surface-card journey-quest-panel ${mapStyle === 'pirate' ? 'is-pirate-scroll' : ''}`}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
             <div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
