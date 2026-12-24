@@ -77,8 +77,9 @@ import { TieredExamRunner } from './components/TieredExamRunner';
 import { AnalyticsView } from './components/AnalyticsView';
 import { ParentDashboard } from './components/ParentDashboard';
 import { WarmupClinic } from './components/WarmupClinic';
+import { MockExamSimulator, type MockExamFinishPayload } from './components/MockExamSimulator';
 
-type NavTab = 'today' | 'curriculum' | 'workspace' | 'warmup' | 'analytics';
+type NavTab = 'today' | 'curriculum' | 'workspace' | 'warmup' | 'mock' | 'analytics';
 type WorkspaceSubTab = 'lesson' | 'games' | 'exams';
 
 const EMPTY_BUNDLE: UserDataBundle = {
@@ -408,6 +409,49 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleFinishMockExam = async (payload: MockExamFinishPayload) => {
+    const u = await ensureSignedInForSave();
+    if (!u) return;
+
+    // Persist per-module attempts so AnalyticsView strengths/weaknesses & Bloom stats update accurately
+    for (const att of payload.moduleAttempts) {
+      await recordTestAttempt({
+        ...att,
+        ownerId: u.uid
+      });
+    }
+
+    // Queue all missed questions for tomorrow's 15-min Spaced Repetition Warm-up
+    const tomorrow = addDaysIso(todayIso, 1);
+    for (const wq of payload.wrongQuestions) {
+      const existing = bundle.reviewQueue.find((r) => r.questionId === wq.id);
+      await upsertReviewQueueItem({
+        ownerId: u.uid,
+        questionId: wq.id,
+        moduleId: wq.moduleId,
+        subjectId: wq.subjectId,
+        subSkill: wq.subSkill,
+        difficulty: wq.difficulty,
+        wrongCount: (existing?.wrongCount ?? 0) + 1,
+        correctStreak: 0,
+        status: 'due',
+        nextReviewDate: tomorrow,
+        lastSeenAt: new Date().toISOString()
+      });
+    }
+
+    const mins = Math.max(15, Math.round(payload.durationSeconds / 60));
+    await awardStudyActivity({
+      uid: u.uid,
+      currentProfile: bundle.profile,
+      currentDailyLog: todayLog,
+      minutesDelta: mins,
+      xpDelta: payload.scorePercent >= 80 ? 150 : 75,
+      questionsAnsweredDelta: payload.totalQuestions,
+      questionsCorrectDelta: payload.correctCount
+    });
+  };
+
   const handleSaveParentSettings = async (updates: Partial<LearnerProfile>) => {
     const u = await ensureSignedInForSave();
     if (!u) return;
@@ -527,6 +571,13 @@ export const App: React.FC = () => {
               {diagnostics.dueReviewCount > 0 && (
                 <span className="nav-badge">{diagnostics.dueReviewCount}</span>
               )}
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'mock' ? 'active' : ''}`}
+              onClick={() => setActiveTab('mock')}
+            >
+              <Trophy size={17} /> สนามสอบ Mock Exam
             </button>
             <button
               type="button"
@@ -1074,7 +1125,15 @@ export const App: React.FC = () => {
               />
             )}
 
-            {/* TAB 5: DIAGNOSTICS & STRENGTHS/WEAKNESSES */}
+            {/* TAB 5: TIMED MOCK EXAM SIMULATOR */}
+            {activeTab === 'mock' && (
+              <MockExamSimulator
+                onFinishMockExam={handleFinishMockExam}
+                onOpenModule={(id) => openModule(id, 'lesson')}
+              />
+            )}
+
+            {/* TAB 6: DIAGNOSTICS & STRENGTHS/WEAKNESSES */}
             {activeTab === 'analytics' && (
               <AnalyticsView
                 diagnostics={diagnostics}
