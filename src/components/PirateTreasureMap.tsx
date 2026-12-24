@@ -289,8 +289,8 @@ export const PirateTreasureMap: React.FC<PirateTreasureMapProps> = ({
 }) => {
   const viewWidth = 940;
   const rows = Math.ceil(days.length / 7);
-  const rowHeight = 144;
-  const topPad = 128;
+  const rowHeight = 148;
+  const topPad = 138;
   const viewHeight = topPad + (rows - 1) * rowHeight + 132;
 
   const points = useMemo(
@@ -324,16 +324,14 @@ export const PirateTreasureMap: React.FC<PirateTreasureMapProps> = ({
   }, [days, currentDayNum, selectedDayNum]);
 
   const weekMarkers = useMemo(() => {
-    const out: Array<{ weekNumber: number; x: number; y: number; alignRight: boolean }> = [];
+    const out: Array<{ weekNumber: number; x: number; y: number }> = [];
     for (let r = 0; r < rows; r++) {
       const firstDay = days[r * 7];
       if (!firstDay) continue;
-      const reversed = r % 2 === 1;
       out.push({
         weekNumber: firstDay.weekNumber,
-        x: reversed ? viewWidth - 88 : 88,
-        y: topPad + r * rowHeight - 54,
-        alignRight: reversed
+        x: Math.round(viewWidth / 2),
+        y: topPad + r * rowHeight - 56
       });
     }
     return out;
