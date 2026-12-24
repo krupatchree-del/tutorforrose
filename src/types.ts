@@ -226,3 +226,20 @@ export interface StudyWeekPlan {
   goalTh: string;
   isReviewSprint?: boolean;
 }
+
+export type RewardClaimStatus = 'requested' | 'fulfilled';
+
+export interface CustomRewardOverride {
+  rewardTitle: string;
+  wishRight: string;
+}
+
+export interface JourneyState {
+  ownerId: string;
+  completedDayNumbers: number[];
+  dayTaskChecks: Record<string, string[]>;
+  customRewards: Record<string, CustomRewardOverride>;
+  rewardClaims: Record<string, RewardClaimStatus>;
+  updatedAt: string;
+}
+

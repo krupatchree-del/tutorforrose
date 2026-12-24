@@ -324,6 +324,31 @@ service cloud.firestore {
         && isValidReviewQueueItem(request.resource.data);
     }
 
+    function isValidJourneyState(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'completedDayNumbers',
+          'dayTaskChecks',
+          'customRewards',
+          'rewardClaims',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'completedDayNumbers',
+          'dayTaskChecks',
+          'customRewards',
+          'rewardClaims',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.completedDayNumbers is list && data.completedDayNumbers.size() <= 182
+        && data.dayTaskChecks is map && data.dayTaskChecks.size() <= 200
+        && data.customRewards is map && data.customRewards.size() <= 30
+        && data.rewardClaims is map && data.rewardClaims.size() <= 30
+        && isIsoTimestamp(data.updatedAt);
+    }
+
     match /dailyLogs/{logId} {
       allow get, list, delete: if isDocOwner();
       allow create: if isAuthenticated()
@@ -333,6 +358,18 @@ service cloud.firestore {
       allow update: if isDocOwner()
         && areImmutableFieldsUnchanged(['ownerId', 'date'])
         && isValidDailyLog(request.resource.data);
+    }
+
+    match /journeyStates/{stateId} {
+      allow get, delete: if isOwner(stateId);
+      allow list: if isDocOwner();
+      allow create: if isOwner(stateId)
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidJourneyState(request.resource.data);
+      allow update: if isOwner(stateId)
+        && isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidJourneyState(request.resource.data);
     }
   }
 }

@@ -14,12 +14,24 @@ import type {
   DailyLog,
   DifficultyTier,
   ExamMode,
+  JourneyState,
   LearnerProfile,
   ModuleProgress,
   ReviewQueueItem,
   SubjectId,
   TestAttempt
 } from '../types';
+
+export function createDefaultJourneyState(ownerId: string): JourneyState {
+  return {
+    ownerId,
+    completedDayNumbers: [],
+    dayTaskChecks: {},
+    customRewards: {},
+    rewardClaims: {},
+    updatedAt: new Date().toISOString()
+  };
+}
 
 export function createDefaultProfile(ownerId: string): LearnerProfile {
   const startDate = getTodayIso();
@@ -71,6 +83,7 @@ export interface UserDataBundle {
   attempts: TestAttempt[];
   reviewQueue: ReviewQueueItem[];
   dailyLogs: Record<string, DailyLog>;
+  journeyState: JourneyState | null;
 }
 
 export function subscribeUserData(
@@ -161,6 +174,21 @@ export function subscribeUserData(
     )
   );
 
+  // 6. Journey Map State (owner-scoped doc)
+  const journeyRef = doc(db, 'journeyStates', uid);
+  unsubs.push(
+    onSnapshot(
+      journeyRef,
+      (snap) => {
+        onChange((prev) => ({
+          ...prev,
+          journeyState: snap.exists() ? (snap.data() as JourneyState) : null
+        }));
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `journeyStates/${uid}`)
+    )
+  );
+
   return () => {
     unsubs.forEach((u) => u());
   };
@@ -215,6 +243,18 @@ export async function saveDailyLog(log: DailyLog): Promise<void> {
   try {
     await setDoc(doc(db, 'dailyLogs', docId), {
       ...log,
+      updatedAt: new Date().toISOString()
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function saveJourneyState(state: JourneyState): Promise<void> {
+  const path = `journeyStates/${state.ownerId}`;
+  try {
+    await setDoc(doc(db, 'journeyStates', state.ownerId), {
+      ...state,
       updatedAt: new Date().toISOString()
     });
   } catch (err) {

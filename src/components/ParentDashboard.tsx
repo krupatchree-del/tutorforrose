@@ -1,16 +1,40 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Calendar, CheckCircle2, Eye, HeartHandshake, RefreshCw, Save, Settings, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  Eye,
+  Gift,
+  HeartHandshake,
+  RefreshCw,
+  Save,
+  Settings,
+  Sparkles,
+  Ticket,
+  Trophy
+} from 'lucide-react';
 import { loadModuleContent, PLAYABLE_MODULE_IDS } from '../data/contentRegistry';
 import { addDaysIso, getCurrentWeekNumber, getDaysRemaining, getTodayIso, MODULE_MAP, SUBJECT_MAP } from '../data/curriculum';
+import { JOURNEY_MILESTONES } from '../data/journeyMap';
 import type { DiagnosticSummary } from '../services/firestoreService';
-import type { DailyLog, ExamMode, LearnerProfile, ModuleContentPack } from '../types';
+import type {
+  CustomRewardOverride,
+  DailyLog,
+  ExamMode,
+  JourneyState,
+  LearnerProfile,
+  ModuleContentPack
+} from '../types';
 import { QuestionBankPreview } from './QuestionBankPreview';
 
 interface ParentDashboardProps {
   profile: LearnerProfile;
   dailyLogs: Record<string, DailyLog>;
   diagnostics: DiagnosticSummary;
+  journeyState: JourneyState;
   onSaveSettings: (updates: Partial<LearnerProfile>) => Promise<void>;
+  onSaveCustomRewards: (customRewards: Record<string, CustomRewardOverride>) => Promise<void>;
+  onFulfillReward: (milestoneId: string) => Promise<void>;
   onOpenModule: (moduleId: string) => void;
 }
 
@@ -18,7 +42,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   profile,
   dailyLogs,
   diagnostics,
+  journeyState,
   onSaveSettings,
+  onSaveCustomRewards,
+  onFulfillReward,
   onOpenModule
 }) => {
   const [studentName, setStudentName] = useState(profile.studentName);
@@ -27,6 +54,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const [examMode, setExamMode] = useState<ExamMode>(profile.examMode);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const [rewardDrafts, setRewardDrafts] = useState<Record<string, CustomRewardOverride>>({});
+  const [rewardsEditorOpen, setRewardsEditorOpen] = useState<boolean>(true);
+  const [savingRewards, setSavingRewards] = useState(false);
+  const [rewardsSavedNotice, setRewardsSavedNotice] = useState(false);
 
   const [previewModuleId, setPreviewModuleId] = useState<string>('M1');
   const [previewOpen, setPreviewOpen] = useState<boolean>(true);
@@ -39,6 +71,18 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     setDailyGoalMinutes(profile.dailyGoalMinutes);
     setExamMode(profile.examMode);
   }, [profile]);
+
+  useEffect(() => {
+    const next: Record<string, CustomRewardOverride> = {};
+    for (const m of JOURNEY_MILESTONES) {
+      const ov = journeyState.customRewards[m.id];
+      next[m.id] = {
+        rewardTitle: ov?.rewardTitle || m.defaultRewardTitle,
+        wishRight: ov?.wishRight || m.defaultWishRight
+      };
+    }
+    setRewardDrafts(next);
+  }, [journeyState.customRewards]);
 
   useEffect(() => {
     if (!previewOpen) return;
@@ -80,6 +124,26 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const currentWeek = getCurrentWeekNumber(profile.startDate);
   const daysLeft = getDaysRemaining(profile.examDate);
 
+  const pendingClaims = useMemo(
+    () =>
+      JOURNEY_MILESTONES.filter(
+        (m) => journeyState.rewardClaims[m.id] === 'requested'
+      ),
+    [journeyState.rewardClaims]
+  );
+
+  const handleSaveRewards = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRewards(true);
+    setRewardsSavedNotice(false);
+    try {
+      await onSaveCustomRewards(rewardDrafts);
+      setRewardsSavedNotice(true);
+    } finally {
+      setSavingRewards(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -106,7 +170,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </span>
           <h1 className="hero-title">รายงานพัฒนาการของ{profile.studentName}</h1>
           <p className="hero-desc">
-            คุณแม่สามารถติดตามวินัยการเรียนวันละ {profile.dailyGoalMinutes} นาที จุดเด่น–จุดด้อย และเปิดตรวจดูตัวอย่างข้อสอบทุกระดับ (ง่าย/กลาง/ยาก) พร้อมเฉลยได้ทันทีด้านล่างครับ
+            คุณแม่สามารถติดตามวินัยการเรียนวันละ {profile.dailyGoalMinutes} นาที ตั้งรางวัลและสิทธิ์ขอพรบนแผนที่ความสำเร็จ และเปิดตรวจดูตัวอย่างข้อสอบทุกระดับพร้อมเฉลยได้ทันทีครับ
           </p>
         </div>
 
@@ -125,6 +189,173 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Parent Milestone Rewards & Wish-Voucher Manager */}
+      <section className="surface-card" id="parent-rewards-manager">
+        <div className="section-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Gift size={20} color="#D97706" /> จัดการรางวัล &amp; คูปองสิทธิ์ขอพรบนแผนที่ความสำเร็จ (12 เป้าหมาย)
+            </h2>
+            <p className="section-sub">
+              คุณแม่สามารถปรับแก้ของรางวัลและสิทธิ์ขอพรพิเศษของแต่ละเป้าหมายให้ตรงใจ{profile.studentName} และกดยืนยันเมื่อมอบรางวัลแล้วได้เลยครับ
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setRewardsEditorOpen((v) => !v)}
+          >
+            <Trophy size={15} /> {rewardsEditorOpen ? 'ซ่อนรายการรางวัล' : 'เปิดแก้ไขรางวัล 12 เป้าหมาย'}
+          </button>
+        </div>
+
+        {/* Pending Voucher Requests from Rose */}
+        {pendingClaims.length > 0 && (
+          <div
+            style={{
+              background: '#FFFBEB',
+              border: '1.5px solid #F59E0B',
+              borderRadius: 14,
+              padding: 14,
+              marginBottom: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10
+            }}
+          >
+            <strong style={{ color: '#92400E', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Ticket size={16} /> คูปองที่{profile.studentName}กดขอรับรางวัล ({pendingClaims.length} รายการ)
+            </strong>
+            {pendingClaims.map((m) => {
+              const draft = rewardDrafts[m.id];
+              return (
+                <div
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    background: '#fff',
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    border: '1px solid #FDE68A'
+                  }}
+                >
+                  <div>
+                    <strong>
+                      {m.emoji} Day {m.dayNumber}: {m.titleTh}
+                    </strong>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                      🎁 {draft?.rewardTitle || m.defaultRewardTitle} · ✨ {draft?.wishRight || m.defaultWishRight}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onFulfillReward(m.id)}
+                  >
+                    <CheckCircle2 size={14} /> คุณแม่มอบรางวัลแล้ว
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {rewardsEditorOpen && (
+          <form onSubmit={handleSaveRewards} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="grid-2">
+              {JOURNEY_MILESTONES.map((m) => {
+                const draft = rewardDrafts[m.id] || {
+                  rewardTitle: m.defaultRewardTitle,
+                  wishRight: m.defaultWishRight
+                };
+                const claimStatus = journeyState.rewardClaims[m.id];
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      border: '1px solid var(--border-soft)',
+                      borderRadius: 14,
+                      padding: 14,
+                      background: 'var(--bg-canvas)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: '0.92rem' }}>
+                        {m.emoji} Day {m.dayNumber} · {m.titleTh}
+                      </strong>
+                      {claimStatus === 'fulfilled' && (
+                        <span className="badge" style={{ background: '#ECFDF5', color: '#065F46' }}>
+                          มอบแล้ว ✅
+                        </span>
+                      )}
+                      {claimStatus === 'requested' && (
+                        <span className="badge" style={{ background: '#FEF3C7', color: '#92400E' }}>
+                          น้องขอรับรางวัล 🎟️
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label" htmlFor={`reward_${m.id}`}>
+                        🎁 สิ่งที่จะได้รับทันที
+                      </label>
+                      <input
+                        id={`reward_${m.id}`}
+                        className="form-input"
+                        maxLength={140}
+                        value={draft.rewardTitle}
+                        onChange={(e) =>
+                          setRewardDrafts((prev) => ({
+                            ...prev,
+                            [m.id]: { ...draft, rewardTitle: e.target.value }
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label className="form-label" htmlFor={`wish_${m.id}`}>
+                        ✨ สิทธิ์ขอพรพิเศษจากคุณแม่
+                      </label>
+                      <input
+                        id={`wish_${m.id}`}
+                        className="form-input"
+                        maxLength={140}
+                        value={draft.wishRight}
+                        onChange={(e) =>
+                          setRewardDrafts((prev) => ({
+                            ...prev,
+                            [m.id]: { ...draft, wishRight: e.target.value }
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
+              <button type="submit" className="btn btn-primary" disabled={savingRewards}>
+                <Save size={16} /> {savingRewards ? 'กำลังบันทึกรางวัล...' : 'บันทึกรายการรางวัลทั้ง 12 เป้าหมาย'}
+              </button>
+              {rewardsSavedNotice && (
+                <span style={{ color: 'var(--accent-emerald)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <CheckCircle2 size={16} /> อัปเดตรางวัลบนแผนที่ความสำเร็จเรียบร้อยแล้ว!
+                </span>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
 
       {/* Parent Direct Question Bank Inspector */}
       <section className="surface-card">

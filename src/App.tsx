@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Compass,
   ExternalLink,
   Flame,
   Gamepad2,
@@ -52,9 +53,11 @@ import {
 import {
   awardStudyActivity,
   computeDiagnostics,
+  createDefaultJourneyState,
   createDefaultProfile,
   createEmptyModuleProgress,
   recordTestAttempt,
+  saveJourneyState,
   saveLearnerProfile,
   saveModuleProgress,
   subscribeUserData,
@@ -62,9 +65,11 @@ import {
   type UserDataBundle
 } from './services/firestoreService';
 import type {
+  CustomRewardOverride,
   DifficultyTier,
   ExamMode,
   ExamQuestion,
+  JourneyState,
   LearnerProfile,
   ModuleContentPack,
   ReviewQueueItem,
@@ -78,8 +83,10 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { ParentDashboard } from './components/ParentDashboard';
 import { WarmupClinic } from './components/WarmupClinic';
 import { MockExamSimulator, type MockExamFinishPayload } from './components/MockExamSimulator';
+import { JourneyMapView } from './components/JourneyMapView';
+import type { JourneyDailyTask } from './data/journeyMap';
 
-type NavTab = 'today' | 'curriculum' | 'workspace' | 'warmup' | 'mock' | 'analytics';
+type NavTab = 'today' | 'journey' | 'curriculum' | 'workspace' | 'warmup' | 'mock' | 'analytics';
 type WorkspaceSubTab = 'lesson' | 'games' | 'exams';
 
 const EMPTY_BUNDLE: UserDataBundle = {
@@ -87,7 +94,8 @@ const EMPTY_BUNDLE: UserDataBundle = {
   progressByModule: {},
   attempts: [],
   reviewQueue: [],
-  dailyLogs: {}
+  dailyLogs: {},
+  journeyState: null
 };
 
 export const App: React.FC = () => {
@@ -96,6 +104,9 @@ export const App: React.FC = () => {
   const [authNotice, setAuthNotice] = useState<{ text: string; showOpenInBrowser?: boolean } | null>(null);
 
   const [bundle, setBundle] = useState<UserDataBundle>(EMPTY_BUNDLE);
+  const [previewJourney, setPreviewJourney] = useState<JourneyState>(() =>
+    createDefaultJourneyState('preview')
+  );
   const [roleMode, setRoleMode] = useState<'student' | 'parent'>('student');
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [selectedSubject, setSelectedSubject] = useState<SubjectId | 'all'>('all');
@@ -452,6 +463,136 @@ export const App: React.FC = () => {
     });
   };
 
+  const effectiveJourneyState: JourneyState = useMemo(() => {
+    if (user && bundle.journeyState) return bundle.journeyState;
+    if (user) return createDefaultJourneyState(user.uid);
+    return previewJourney;
+  }, [user, bundle.journeyState, previewJourney]);
+
+  const persistJourneyUpdate = async (updater: (current: JourneyState) => JourneyState) => {
+    if (auth.currentUser) {
+      const uid = auth.currentUser.uid;
+      const base = bundle.journeyState ?? createDefaultJourneyState(uid);
+      const next = {
+        ...updater(base),
+        ownerId: uid,
+        updatedAt: new Date().toISOString()
+      };
+      await saveJourneyState(next);
+    } else {
+      setPreviewJourney((prev) => ({
+        ...updater(prev),
+        updatedAt: new Date().toISOString()
+      }));
+    }
+  };
+
+  const handleToggleJourneyTask = (dayNumber: number, taskId: string) => {
+    const key = `day_${dayNumber}`;
+    void persistJourneyUpdate((curr) => {
+      const prevTasks = curr.dayTaskChecks[key] ?? [];
+      const nextTasks = prevTasks.includes(taskId)
+        ? prevTasks.filter((id) => id !== taskId)
+        : [...prevTasks, taskId];
+      return {
+        ...curr,
+        dayTaskChecks: {
+          ...curr.dayTaskChecks,
+          [key]: nextTasks
+        }
+      };
+    });
+  };
+
+  const handleToggleJourneyDayCleared = (dayNumber: number) => {
+    void persistJourneyUpdate((curr) => {
+      const exists = curr.completedDayNumbers.includes(dayNumber);
+      const nextDays = exists
+        ? curr.completedDayNumbers.filter((d) => d !== dayNumber)
+        : [...curr.completedDayNumbers, dayNumber].sort((a, b) => a - b);
+      return {
+        ...curr,
+        completedDayNumbers: nextDays
+      };
+    });
+  };
+
+  const handleClaimJourneyReward = (milestoneId: string) => {
+    void persistJourneyUpdate((curr) => ({
+      ...curr,
+      rewardClaims: {
+        ...curr.rewardClaims,
+        [milestoneId]: 'requested'
+      }
+    }));
+  };
+
+  const handleSaveCustomRewards = async (customRewards: Record<string, CustomRewardOverride>) => {
+    if (auth.currentUser) {
+      await persistJourneyUpdate((curr) => ({
+        ...curr,
+        customRewards
+      }));
+    } else {
+      const u = await ensureSignedInForSave();
+      if (!u) {
+        // Also update local preview so Mom sees immediate feedback even before sign-in
+        setPreviewJourney((prev) => ({
+          ...prev,
+          customRewards,
+          updatedAt: new Date().toISOString()
+        }));
+        return;
+      }
+      const base = bundle.journeyState ?? createDefaultJourneyState(u.uid);
+      await saveJourneyState({
+        ...base,
+        ownerId: u.uid,
+        customRewards,
+        updatedAt: new Date().toISOString()
+      });
+    }
+  };
+
+  const handleFulfillJourneyReward = async (milestoneId: string) => {
+    await persistJourneyUpdate((curr) => ({
+      ...curr,
+      rewardClaims: {
+        ...curr.rewardClaims,
+        [milestoneId]: 'fulfilled'
+      }
+    }));
+  };
+
+  const handleLaunchJourneyTask = (task: JourneyDailyTask) => {
+    if (task.actionType === 'warmup') {
+      setActiveTab('warmup');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (task.actionType === 'mock') {
+      setActiveTab('mock');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (task.actionType === 'analytics' || task.actionType === 'break') {
+      setActiveTab('analytics');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (task.moduleId) {
+      const subTab: WorkspaceSubTab =
+        task.actionType === 'lesson'
+          ? 'lesson'
+          : task.actionType === 'games'
+            ? 'games'
+            : 'exams';
+      openModule(task.moduleId, subTab);
+      return;
+    }
+    setActiveTab('curriculum');
+  };
+
   const handleSaveParentSettings = async (updates: Partial<LearnerProfile>) => {
     const u = await ensureSignedInForSave();
     if (!u) return;
@@ -550,6 +691,13 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              className={`nav-tab ${activeTab === 'journey' ? 'active' : ''}`}
+              onClick={() => setActiveTab('journey')}
+            >
+              <Compass size={17} /> แผนที่ความสำเร็จ (182 วัน)
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${activeTab === 'curriculum' ? 'active' : ''}`}
               onClick={() => setActiveTab('curriculum')}
             >
@@ -612,7 +760,7 @@ export const App: React.FC = () => {
         {!user && authReady && (
           <div className="alert-banner alert-info">
             <div>
-              <strong>โหมดทดลองเรียน:</strong> น้องสามารถเปิดดูบทเรียนและเล่นเกมได้เลย — เมื่อกดบันทึกความคืบหน้าหรือส่งข้อสอบ ระบบจะชวนเข้าสู่ระบบด้วย Google เพื่อเก็บสถิติตลอด 6 เดือนให้อัตโนมัติครับ
+              <strong>โหมดทดลองเรียน:</strong> น้องสามารถเปิดดูบทเรียน เล่นเกม และลองปั๊มตราแผนที่ความสำเร็จได้เลย — เมื่อเข้าสู่ระบบด้วย Google ระบบจะบันทึกสถิติและคูปองรางวัลตลอด 6 เดือนให้อัตโนมัติครับ
             </div>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleSignInButton}>
               <LogIn size={14} /> Sign in with Google
@@ -626,7 +774,10 @@ export const App: React.FC = () => {
             profile={effectiveProfile}
             dailyLogs={bundle.dailyLogs}
             diagnostics={diagnostics}
+            journeyState={effectiveJourneyState}
             onSaveSettings={handleSaveParentSettings}
+            onSaveCustomRewards={handleSaveCustomRewards}
+            onFulfillReward={handleFulfillJourneyReward}
             onOpenModule={(id) => openModule(id, 'lesson')}
           />
         ) : (
@@ -656,6 +807,15 @@ export const App: React.FC = () => {
                           style={{ width: `${todayGoalPct}%`, background: 'var(--brand-rose)' }}
                         />
                       </div>
+                    </div>
+                    <div style={{ marginTop: 14 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setActiveTab('journey')}
+                      >
+                        <Compass size={15} /> เปิดแผนที่การเดินทางสู่ความสำเร็จ (Day 1–182) &amp; หีบสมบัติรางวัล 🎁
+                      </button>
                     </div>
                   </div>
 
@@ -876,6 +1036,25 @@ export const App: React.FC = () => {
                   </div>
                 </section>
               </div>
+            )}
+
+            {/* TAB 1.5: 182-DAY SUCCESS JOURNEY MAP & MILESTONE REWARDS */}
+            {activeTab === 'journey' && (
+              <JourneyMapView
+                profile={effectiveProfile}
+                todayIso={todayIso}
+                dailyLogs={bundle.dailyLogs}
+                progressByModule={bundle.progressByModule}
+                journeyState={effectiveJourneyState}
+                onToggleTaskCheck={handleToggleJourneyTask}
+                onToggleDayCleared={handleToggleJourneyDayCleared}
+                onClaimReward={handleClaimJourneyReward}
+                onLaunchTask={handleLaunchJourneyTask}
+                onOpenParentRewards={() => {
+                  setRoleMode('parent');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
             )}
 
             {/* TAB 2: 30-MODULE CURRICULUM HUB */}
